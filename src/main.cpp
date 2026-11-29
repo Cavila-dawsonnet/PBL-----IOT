@@ -28,8 +28,15 @@ const unsigned long TEMP_INTERVAL = 2000; // 2 seconds
 
 #define RFID_SS 5
 #define RFID_RST 27
-String authorizedUIDs[] = {"02 43 4F 05"};     // authorized UIDs (add more UIDs as needed)
+
+const int maxCards = 5;
+String authorizedUIDs[maxCards] = {"02 43 4F 05"};     // authorized UIDs (add more UIDs as needed)
 int numAuthorized = 1; // number of authorized UIDs
+
+//-----master card------
+String masterUID = ""
+bool programMode = false;
+
 MFRC522 rfid(RFID_SS, RFID_RST);
 String lastUID = "";
 unsigned long lastScanTime = 0;
@@ -114,6 +121,26 @@ const char webpage[] PROGMEM = R"rawliteral(
 </html>
 )rawliteral";
 
+//mastercard code
+bool addCard(String newUID)
+{
+  if (numAuthorized>= maxCards) //checks if add can be added
+  {
+    return false;
+  }
+  
+  for(int i = 0; i  < numAuthorized; i++) //checks to see if the card already exists
+  {
+    if(authorizedUIDs[i] == newUID)
+    {
+      return false;
+    }
+  }
+
+  authorizedUIDs[numAuthorized] = newUID;
+  numAuthorized++;
+  return true;
+}
 // ====== sensor and display functions
 float getAverage() {
   if(sampleCount == 0) {
