@@ -34,8 +34,9 @@ String authorizedUIDs[maxCards] = {"02 43 4F 05"};     // authorized UIDs (add m
 int numAuthorized = 1; // number of authorized UIDs
 
 //-----master card------
-String masterUID = ""
-bool programMode = false;
+String masterUID = "";
+bool masterMode = false;
+unsigned long masterCardTime = 0;
 
 MFRC522 rfid(RFID_SS, RFID_RST);
 String lastUID = "";
@@ -276,10 +277,35 @@ void onCardScanned(String uid) {    // called when a card is scanned
   lastUID = uid;
   lastScanTime = millis();
 
-  Serial.print("Card UID: ");
-  Serial.println(uid);
+  //--Master card code--
 
-  if (isAuthorized(uid) == true) {    // check if the card is authorized
+  if (masterMode && millis() - masterCardTime >= 5000)
+  {
+    masterMode = false;
+    Serial.println("5 seconds passed. Master mode OFF.");
+  }
+
+  if (uid == masterUID)
+  {
+    masterMode = true;
+    masterCardTime = millis();
+    Serial.println("Master mode ON: Scan a new card within 5 seconds!");
+    return;
+  }
+
+  if (masterMode) //adding a card
+  {
+    if (addCard(uid)) {
+      Serial.println("Card added!");
+    } else {
+      Serial.println("Card already exists or array is full.");
+    }
+    masterMode = false;
+    return;
+  }
+
+  if (isAuthorized(uid) == true)
+  {
     if ((statusByte & BIT_OCCUPIED) == 0) {
       statusByte |= BIT_OCCUPIED;
       onOccupiedRoom();
