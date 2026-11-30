@@ -9,19 +9,28 @@
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
 
+// ---------- Pin numbers ----------
+#define BUTTON_B 33 // interrupt button 
+#define RFID_SS 5 
+#define RFID_RST 22 
+#define BIT_OCCUPIED (1 << 0)
+#define GREEN_LED 25 
+#define RED_LED 26 
+#define BLUE_LED 27
+#define OLED_MOSI 11
+#define OLED_CLK 13
+#define OLED_DC 9
+#define OLED_CS 10
+#define OLED_RST 8
+#define POT_PIN 34 
 // ========== global variables ==========
 
 unsigned long timeSeconds = millis() /1000; // time in seconds
-#define RFID_SS 5
-#define RFID_RST 22
 String authorizedUIDs[] = {"02 43 4F 05"};     // authorized UIDs (add more UIDs as needed)
 int numAuthorized = 1; // number of authorized UIDs
 MFRC522 rfid(RFID_SS, RFID_RST);
 
 uint8_t statusByte = 0;
-#define BIT_OCCUPIED (1 << 0)
-#define GREEN_LED 25
-#define RED_LED 26
 unsigned long indicatorStart = 0;
 unsigned long indicatorTime = 0;
 bool indicatorON = false;
@@ -42,12 +51,18 @@ const unsigned long TEMP_INTERVAL = 2000; // 2 seconds
 #define SCREEN_WIDTH 128
 #define SCREEN_HEIGHT 64
 
-#define OLED_MOSI 11
-#define OLED_CLK 13
-#define OLED_DC 9
-#define OLED_CS 10
-#define OLED_RST 8
+
 Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, OLED_MOSI, OLED_CLK, OLED_DC, OLED_RST, OLED_CS);
+// fan control 
+const int PWM_FREQ 500; 
+const int PWM_RES 8; // 8 bits duty 0-255 
+// help request button 
+int pressCountB = 0;  
+// Callbacks 
+typedef void (*Callback)(); 
+Callback buttonBCallback; // help requesting interuppt
+
+
 
 // ========== functions ==========
     // check-in = OnOccupiedRoom
@@ -69,6 +84,58 @@ String getUID(){    // returns the UID of the scanned card as a string
   return uid;
 }
 
+// Fan control 
+void FC() 
+{
+  int potValue = analogRead(POT_PIN); 
+  int duty = map(potValue, 0, 4095, 0, 255); 
+  ledcWrite(BLUE_LED, duty); // duty cycle 
+  
+  Serial.print("duty = "); Serial.print(duty); 
+  Serial.print(" duty cycle ="); Serial.print(duty * 100 /255); Serial.println("%"  ); 
+}
+
+//events and help
+void onButtonBPressed() 
+{
+  pressCountB++;
+  Serial.print("Button B press (interrupt). Count =")
+  Serial.println(pressCountB); 
+}
+// interrupt services routines (ISRs)
+void IRAM_ATTR buttonB_ISR()
+{
+  // ignored presses less than 200 ms apart 
+  if (millis() - lastInterruptB > 200)
+  {
+    lastInterruptB = millis(); // remembers the last press
+    buttonBflag = true; //rise the flag 
+  } 
+}
+
+// Byte status bits 
+void printBinary8(byte value)
+{
+    for(int i = 7; i >= 0; i--)
+    {
+        Serial.print((value >> i) & 1);
+    }
+}
+
+bool flag = true  
+
+room = "occupied"
+status 1 |= 0x01; 
+
+room = "hot"
+status 1 |= 0x02;
+
+room = "help"
+status 1 |= 0x04; 
+
+
+
+// care keys 
 bool isAuthorized(String uid) {
   for (int i = 0; i < numAuthorized; i++){
     if (uid == authorizedUIDs[i]) {
@@ -181,6 +248,13 @@ void setup() {
     } else {
       Serial.println("File not found");
     }
+
+  // Help request button 
+  // Button b: inputs internal resisence
+  pinMode(BUTTON_B, INPUT_PULLUP); 
+  
+  //
+  buttonBCallback = 
 }
 
 
@@ -224,6 +298,11 @@ void loop() {
     }
     display.display();
 
+   if (buttonBFlag == true)
+   {
+      buttonBflag = false;
+      buttonBCAllback(); // calling handler 
+   }  
 
   // ========== data logging code ===========
     if(onOccupiedRoom || onFreeRoom)
