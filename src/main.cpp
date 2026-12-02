@@ -284,6 +284,22 @@ void onCardScanned(String uid) {    // called when a card is scanned
   lastUID = uid;
   lastScanTime = millis();
 
+  Serial.print("Card uid: ");
+  Serial.println(uid);
+
+    if (isAuthorized(uid) == true) {    // check if the card is authorized
+    if ((statusByte & BIT_OCCUPIED) == 0) {
+      statusByte |= BIT_OCCUPIED;
+      onOccupiedRoom();
+    } else {
+      statusByte &= ~BIT_OCCUPIED;
+      onFreeRoom();
+    }
+    printStatusByte();
+  } else {
+    onUnknownCard();
+  }
+
   //--Master card code--
 
   if (masterMode && millis() - masterModeStart >= 5000){
@@ -307,20 +323,8 @@ void onCardScanned(String uid) {    // called when a card is scanned
     masterMode = false;
     return;
   }
-
-  if (isAuthorized(uid) == true) {    // check if the card is authorized
-    if ((statusByte & BIT_OCCUPIED) == 0) {
-      statusByte |= BIT_OCCUPIED;
-      onOccupiedRoom();
-    } else {
-      statusByte &= ~BIT_OCCUPIED;
-      onFreeRoom();
-    }
-    printStatusByte();
-  } else {
-    onUnknownCard();
-  }
 }
+
 // Temp 
 // Fan control 
 void FC() 
