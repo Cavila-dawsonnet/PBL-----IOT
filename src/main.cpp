@@ -14,6 +14,7 @@
 #include <Adafruit_SSD1306.h>      // OLED display driver
 #include <WiFi.h>                  // ESP32 Wi-Fi Access Point 
 #include <WebServer.h>             // ESP32 Web Server 
+#include <ArduinoJson.h>
 
 // ================== HARDWARE PIN DEFINITIONS ==================
 
@@ -33,7 +34,7 @@
 #define RED_LED 26                   // Flashes for 1 second when Unknown Card
 
 ////// SD Card 
-const int chipSelect = 10;
+const int chipSelect = 16;
 
 // ====================== GLOBAL VARIABLES + OBJECTS ======================
 
@@ -77,71 +78,26 @@ bool indicatorON = false;
 ///// SD card Wi-Fi 
 unsigned long timeSeconds = millis() / 1000; // time in seconds since program start
 File dataFile;
+
 const char* ssid = "Password";
 const char* password = "IoT_PBL";
 
-///// web server
+// web server
 WebServer server(80);
 
-// ============================ WEB PAGE HTML =============================
-const char webpage[] PROGMEM = R"rawliteral(
+//Json file
+void handleRoot()
+{
+  JsonDocument data;
+  data["Room Status"] = onOccupiedRoom;
+  data["Average Temperature"] = avgTemp;
+  //data["Fan Level"] = 
+  //data["Status Byte"] = 
 
-<!DOCTYPE html>
-<html>
-<head>
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Room Status</title>
-  <style>
-    body { font-family: Arial, sans-serif; text-align: center; margin-top: 30px; }
-    .status { font-size: 2em; margin: 20px 0; font-weight: bold; }
-    .occupied { color: red; }
-    .free { color: green; }
-    .metrics { display: inline-block; text-align: left; font-size: 1.2em; line-height: 1.8; }
-  </style>
-</head>
-<body>
-  <h1>Room Monitor</h1>
-  <div id="status" class="status">Loading...</div>
-  <div class="metrics">
-    <div><strong>Avg Temperature:</strong> <span id="temp">--</span> &deg;C</div>
-    <div><strong>Fan Level:</strong> <span id="fan">--</span></div>
-    <div><strong>Status Byte:</strong> <span id="byte">--</span></div>
-  </div>
-
-  <script>
-    async function fetchData() {
-      try {
-        const response = await fetch('/data');
-        const data = await response.json();
-
-        const statusEl = document.getElementById('status');
-        if (data.occupied) {
-          statusEl.textContent = 'OCCUPIED';
-          statusEl.className = 'status occupied';
-        } else {
-          statusEl.textContent = 'FREE';
-          statusEl.className = 'status free';
-        }
-
-        document.getElementById('temp').textContent = data.avg_temperature.toFixed(1);
-        document.getElementById('fan').textContent = data.fan_level;
-        // Display status byte in both hex and binary format
-        document.getElementById('byte').textContent = 
-          '0x' + data.status_byte.toString(16).toUpperCase().padStart(2, '0') + 
-          ' (0b' + data.status_byte.toString(2).padStart(8, '0') + ')';
-      } catch (err) {
-        console.error('Error fetching /data:', err);
-      }
-    }
-
-    // Fetch immediately on load, then every 2 seconds
-    fetchData();
-    setInterval(fetchData, 2000);
-  </script>
-</body>
-</html>
-)rawliteral";
-
+  String output;
+  serializeJson(data, output);
+  server.send(200, "application/json", output);
+}
 
 // ============================ MASTER CARD FUNCTIONS ============================
 bool addCard(String newUID){
@@ -274,6 +230,15 @@ void onFreeRoom() {
   Serial.println("ROOM IS FREE, YOU MAY ENTER");
   digitalWrite(GREEN_LED, LOW);
   updateDisplay();
+
+  dataFile = SD.open("/data.csv", FILE_APPEND);
+  if (dataFile) {
+    dataFile.print("Checked out at, ");
+    dataFile.println(millis() / 1000);
+    dataFile.close();
+  } else {
+    Serial.println("Error! Could not open data.csv");
+  }
 }
 
 // ============ CHECK-IN ============
@@ -281,6 +246,15 @@ void onOccupiedRoom(){
   Serial.println("ROOM IS OCCUPIED, DO NOT ENTER");
   digitalWrite(GREEN_LED, HIGH);
   updateDisplay();
+
+  dataFile = SD.open("/data.csv", FILE_APPEND);
+  if (dataFile) {
+    dataFile.print("Check in at, ");
+    dataFile.println(millis() / 1000);
+    dataFile.close();
+  } else {
+    Serial.println("Error! Could not open data.csv");
+  }
 }
 
 // ============ UNKNOWN CARD ============
@@ -393,14 +367,28 @@ void setup() {
     }
 
   // first temp reading
-    readTemp();
-    lastTempTime = millis();
+  readTemp();
+  lastTempTime = millis();
+
+
+  WiFi.softAP(ssid, password);
+  Serial.print("AP IP address: ");
+  Serial.println(WiFi.softAPIP());
+
+  server.on("/", handleJson);
+  server.on("/data", handleJson);
+
+  server.begin();
+  Serial.println("Web server started");
 }
 
 
 // =============== MAIN LOOP (event-driven, no delay****) =================
 
 void loop() {
+  //webserver
+  server.handleClient();
+
   // ========== RFID code ===========
     if (rfid.PICC_IsNewCardPresent() == true  && rfid.PICC_ReadCardSerial() == true) {
       String uid = getUID();
@@ -419,24 +407,4 @@ void loop() {
       lastTempTime = millis();
       readTemp();
     }
-
-  // ========== data logging code ===========
-    if(onOccupiedRoom || onFreeRoom){
-      dataFile = SD.open("data.csv", FILE_WRITE);
-
-      if(dataFile){
-        if(onOccupiedRoom){
-          dataFile.print("Check in at, ");
-          dataFile.println(timeSeconds);
-        }
-        if(onFreeRoom){
-          dataFile.print("Checked out at, ");
-          dataFile.println(timeSeconds);
-        }
-        dataFile.close();
-      }else{
-        Serial.println("Error! Could not find data.csv");
-      }
-    }
-    //needs help requests
 }
