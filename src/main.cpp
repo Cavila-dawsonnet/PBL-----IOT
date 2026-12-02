@@ -28,11 +28,16 @@
 #define OLED_DC 2                    // Data / command pin
 #define OLED_CS 15                   // Chip Select for OLED
 #define OLED_RST 4                   // Reset pin
-
+////// Bit_occupited 
+#define BIT_OCCUPIED (1 << 0) 
+////// buttons 
+#define BUTTON_B 33
+////// POTs
+#define POT_PIN 34 // pot
 ////// LEDs
 #define GREEN_LED 25                 // ON = Room Occupied OFF = Room Free
 #define RED_LED 26                   // Flashes for 1 second when Unknown Card
-
+#define BLUE_LED 27 
 ////// SD Card 
 const int chipSelect = 16;                 // SD card chip select pin
 
@@ -318,6 +323,58 @@ void onCardScanned(String uid) {    // called when a card is scanned
     onUnknownCard();
   }
 }
+// Temp 
+// Fan control 
+void FC() 
+{
+  int potValue = analogRead(POT_PIN); 
+  int duty = map(potValue, 0, 4095, 0, 255); 
+  ledcWrite(BLUE_LED, duty); // duty cycle 
+  
+  Serial.print("duty = "); Serial.print(duty); 
+  Serial.print(" duty cycle ="); Serial.print(duty * 100 /255); Serial.println("%"  ); 
+}
+
+//events and help
+void onButtonBPressed() 
+{
+  pressCountB++;
+  Serial.print("Button B press (interrupt). Count =")
+  Serial.println(pressCountB); 
+}
+// interrupt services routines (ISRs)
+void IRAM_ATTR buttonB_ISR()
+{
+  // ignored presses less than 200 ms apart 
+  if (millis() - lastInterruptB > 200)
+  {
+    lastInterruptB = millis(); // remembers the last press
+    buttonBflag = true; //rise the flag 
+  } 
+}
+
+// Byte status bits 
+void printBinary8(byte value)
+{
+    for(int i = 7; i >= 0; i--)
+    {
+        Serial.print((value >> i) & 1);
+    }
+}
+
+bool flag = true  
+
+room = "occupied"
+status 1 |= 0x01; 
+
+room = "hot"
+status 1 |= 0x02;
+
+room = "help"
+status 1 |= 0x04; 
+
+
+
 
 // =============================== SETUP =================================
 
