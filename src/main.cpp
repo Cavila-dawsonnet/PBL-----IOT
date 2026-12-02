@@ -33,7 +33,7 @@
 #define RED_LED 26                   // Flashes for 1 second when Unknown Card
 
 ////// SD Card 
-const int chipSelect = 10;
+const int chipSelect = 16;                 // SD card chip select pin
 
 // ====================== GLOBAL VARIABLES + OBJECTS ======================
 
