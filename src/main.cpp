@@ -89,7 +89,7 @@ WebServer server(80);
 void handleRoot()
 {
   JsonDocument data;
-  data["Room Status"] = onOccupiedRoom;
+  data["Room Status"] = (statusByte & BIT_OCCUPIED) ? "Occupied" : "Free";
   data["Average Temperature"] = avgTemp;
   //data["Fan Level"] = 
   //data["Status Byte"] = 
@@ -375,8 +375,8 @@ void setup() {
   Serial.print("AP IP address: ");
   Serial.println(WiFi.softAPIP());
 
-  server.on("/", handleJson);
-  server.on("/data", handleJson);
+  server.on("/", handleRoot);
+  server.on("/data", handleRoot);
 
   server.begin();
   Serial.println("Web server started");
