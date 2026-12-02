@@ -27,11 +27,9 @@
 #define SCREEN_HEIGHT 64
 #define OLED_DC 2                    // Data / command pin
 #define OLED_CS 15                   // Chip Select for OLED
-#define OLED_RST 4                   // Reset pin
-////// Bit_occupited 
-#define BIT_OCCUPIED (1 << 0) 
+#define OLED_RST 4                   // Reset pin 
 ////// buttons 
-#define BUTTON_B 33
+#define BUTTON_B 32
 ////// POTs
 #define POT_PIN 34 // pot
 ////// LEDs
