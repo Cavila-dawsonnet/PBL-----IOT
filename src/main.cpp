@@ -367,10 +367,10 @@ void printBinary8(byte value)
 bool flag = true  
 
 room = "occupied"
-status 1 |= 0x01; 
+onOccupiedRoom 1 |= 0x01; 
 
 room = "hot"
-status 1 |= 0x02;
+ 1 |= 0x02;
 
 room = "help"
 status 1 |= 0x04; 
