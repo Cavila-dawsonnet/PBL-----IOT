@@ -1,69 +1,89 @@
-// libraries
+// ==================================================================================
+// PBL --- IoT: Smart Study Room Station - Access, Comfort and Data
+// ==================================================================================
+
+// ========================= libraries =========================
 #include <Arduino.h>
-#include <Wire.h>
-#include <SPI.h>
-#include <MFRC522.h>
-#include <SD.h>
-#include <Adafruit_Sensor.h>
-#include <Adafruit_BME280.h>
-#include <Adafruit_GFX.h>
-#include <Adafruit_SSD1306.h>
-#include <WiFi.h>
-#include <WebServer.h>
+#include <Wire.h>                  // I2C communication
+#include <SPI.h>                   // shared SPI bus ( RFID, OLED, SD card)
+#include <MFRC522.h>               // MFRC522 RFID reader
+#include <SD.h>                    // Micro SD card logging
+#include <Adafruit_Sensor.h>       // Unified sensor driver
+#include <Adafruit_BME280.h>       // BME280 temp. sensor
+#include <Adafruit_GFX.h>          // OLED graphics library
+#include <Adafruit_SSD1306.h>      // OLED display driver
+#include <WiFi.h>                  // ESP32 Wi-Fi Access Point 
+#include <WebServer.h>             // ESP32 Web Server 
 
-// ========== global variables ==========
+// ================== hardware pin definitions ==================
 
-//Wifi credentials
-const char* ssid = "Password";
-const char* password = "IoT_PBL"; 
+/////// rfid
+#define RFID_SS 5                   // chip select (SDA) for RFID
+#define RFID_RST 27                 // Reset pin 
 
-Adafruit_BME280 bme;
-const int NUM_SAMPLES = 10;
-float tempSamples[NUM_SAMPLES];
-int sampleIndex = 0;
-int sampleCount = 0;
-float avgTemp = 0.0;
-unsigned long lastTempTime = 0;
-const unsigned long TEMP_INTERVAL = 2000; // 2 seconds
-
-#define RFID_SS 5
-#define RFID_RST 27
-
-const int maxCards = 5;
-String authorizedUIDs[maxCards] = {"02 43 4F 05"};     // authorized UIDs (add more UIDs as needed)
-int numAuthorized = 1; // number of authorized UIDs
-
-//-----master card------
-String masterUID = "";
-bool masterMode = false;
-unsigned long masterCardTime = 0;
-
-MFRC522 rfid(RFID_SS, RFID_RST);
-String lastUID = "";
-unsigned long lastScanTime = 0;
-
-#define SCREEN_WIDTH 128
+////// OLED display
+#define SCREEN_WIDTH 128            
 #define SCREEN_HEIGHT 64
-#define OLED_DC 2
-#define OLED_CS 15
-#define OLED_RST 4
+#define OLED_DC 2                    // Chip Select for OLED
+#define OLED_CS 15                   // Data / command pin
+#define OLED_RST 4                   // Reset pin
+
+////// LEDs
+#define GREEN_LED 25                 // ON = Room Occupied OFF = Room Free
+#define RED_LED 26                   // Flashes for 1 second when Unknown Card
+
+////// SD Card 
+const int chipSelect = 10;
+
+// ====================== global variables + objects ======================
+
+///// system status byte (8-bit bitmask)
+// Bit 0 (0x01) = Occupied   |   Bit 1 (0x02) = Too Hot   |   Bit 2 (0x04) = Help Requested
+uint8_t statusByte = 0; 
+#define BIT_OCCUPIED (1 << 0)         //Bitmask for bit 0 (binary 00000001)
+
+///// BME280 + Array
+Adafruit_BME280 bme;                  
+const int NUM_SAMPLES = 10;                 // keeps last 10 readings
+float tempSamples[NUM_SAMPLES];             // circular buffer array
+int sampleIndex = 0;                        // current write position (0 to 9)                  
+int sampleCount = 0;                        // tracks how many samples taken (up to 10)
+float avgTemp = 0.0;                        // calculated average temp.
+unsigned long lastTempTime = 0;             // timestamp of last reading (for millis() timer)
+const unsigned long TEMP_INTERVAL = 2000;   // read every 2 seconds
+
+///// display object 
+// passes &SPI so the OLED uses the ESP32's hardware SPI bus shared with RFID
 Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &SPI, OLED_DC, OLED_RST, OLED_CS);
 
-uint8_t statusByte = 0;
-#define BIT_OCCUPIED (1 << 0)
-#define GREEN_LED 25
-#define RED_LED 26
+///// RFID + Access Control
+MFRC522 rfid(RFID_SS, RFID_RST);
+const int maxCards = 5;
+String authorizedUIDs[maxCards] = {"02 43 4F 05"};     // allowed student cards (authorized UIDs)
+int numAuthorized = 1;                                 // number of allowed cards
+unsigned long lastScanTime = 0;                        // prevents accidental double-taps
+String lastUID = "";                                   // stores the last scanned UID to prevent double-taps
+
+///// master card 
+String masterUID = "";                                 // global so it persists between scans
+bool masterMode = false;
+unsigned long masterModeStart = 0;                      // timestamp for master mode timeout
+
+///// RED LED / Alert Timer
 unsigned long indicatorStart = 0;
 unsigned long indicatorTime = 0;
 bool indicatorON = false;
 
+///// SD card Wi-Fi 
 unsigned long timeSeconds = millis() / 1000; // time in seconds since program start
-const int chipSelect = 10;
 File dataFile;
+const char* ssid = "Password";
+const char* password = "IoT_PBL";
 
-//webserver 
+// web server
 WebServer server(80);
 
+// ============================ Web Page HTML =============================
 const char webpage[] PROGMEM = R"rawliteral(
 
 <!DOCTYPE html>
@@ -122,18 +142,17 @@ const char webpage[] PROGMEM = R"rawliteral(
 </html>
 )rawliteral";
 
-//mastercard code
-bool addCard(String newUID)
-{
-  if (numAuthorized>= maxCards) //checks if add can be added
-  {
+
+// ============================ master card functions ============================
+bool addCard(String newUID){
+  
+  if (numAuthorized>= maxCards) {   //checks if add can be added
     return false;
   }
   
-  for(int i = 0; i  < numAuthorized; i++) //checks to see if the card already exists
-  {
-    if(authorizedUIDs[i] == newUID)
-    {
+  for(int i = 0; i  < numAuthorized; i++) {   //checks to see if the card already exists
+    
+    if(authorizedUIDs[i] == newUID) {
       return false;
     }
   }
@@ -142,68 +161,74 @@ bool addCard(String newUID)
   numAuthorized++;
   return true;
 }
-// ====== sensor and display functions
+
+// ===================== sensor and display functions =====================
+
 float getAverage() {
   if(sampleCount == 0) {
     return 0.0;
-  }float sum = 0.0;
-  for (int i = 0; i < sampleCount; i++) {
-    sum = sum + tempSamples[i];
-  }
-  return sum / sampleCount;
+  } // checks there's at least one sample, to avoid *sum / 0*.
+
+  float sum = 0.0;    // sum starting at 0.0 every time getAverage is called.
+
+  for (int i = 0; i < sampleCount; i++) {   // i starts at 0 and counts up by 1 each pass (i++)
+      sum = sum + tempSamples[i];   // adds each saved temperature sample to the running total (up to 10 samples)
+    } 
+    return sum / sampleCount;   // once the loop finishes, it divides the total sum by sampleCount to get the average.
 }
 
 void updateDisplay() {
-  display.clearDisplay();
-  display.setCursor(0, 0);
+  display.clearDisplay();   // wipes screen memeory so new test doesn't write over old text
+  display.setCursor(0, 0);    // puts typiong cursor back at the top-left of screen 
 
   // DISPLAY ROOM STATUS
   display.println("Room Status: ");
-  if (statusByte & BIT_OCCUPIED) {
-    display.println("Occupied");
+  if (statusByte & BIT_OCCUPIED) {    // checks if bit 0 of statusByte is 1 (occupied) using bitwise AND (&)
+    display.println("Occupied");      // if bit 0 is 1, displays "Occupied"
   } else {
-    display.println("Free");
+    display.println("Free");          // if bit 0 is 0, display "Free"
   }
 
   // show alert if unknown card is scanned
-  if (indicatorON) {
-    display.println("ALERT: Access Denied");
+  if (indicatorON) {                            // only true during the 1-second timer after an unknown card is tapped
+    display.println("ALERT: Access Denied");    // warning on screen
     display.println("UNKNOWN CARD!!!!");
   }
 
   // DISPLAY AVERAGE TEMP
   display.println();
   display.print("Avg Temp: ");
-  display.print(avgTemp, 1);
+  display.print(avgTemp, 1);    // prints avg temp with 1 decimal place
   display.println(" C");
 
-  display.display();
+  display.display();    // pushes everything we just wrote to the actual OLED screen
 }
 
 void readTemp() {
-  float currentTemp = bme.readTemperature();
+  float currentTemp = bme.readTemperature();        // asks sensor for current temp
 
   // store readings in array
-  tempSamples[sampleIndex] = currentTemp;
-  sampleIndex = (sampleIndex + 1) % NUM_SAMPLES;
-  if (sampleCount < NUM_SAMPLES) {
-    sampleCount++;
+  tempSamples[sampleIndex] = currentTemp;           // saves this new temp into current slot of array
+  sampleIndex = (sampleIndex + 1) % NUM_SAMPLES;    // moves to next slot, once at 10, % brings back to 0 to overwrite the oldest reading
+  if (sampleCount < NUM_SAMPLES) {                  // if 10 reading aren't collected yet...
+    sampleCount++;                                  // it adds 1 more sampleCount (stops at 10 once the array is full)
   }
 
-  avgTemp = getAverage();
+  avgTemp = getAverage();                           // recalculates avg with updated array
 
   Serial.print("Temperature: ");
   Serial.print(currentTemp);
   Serial.print(" C | Avg (");
-  Serial.print(sampleCount);
+  Serial.print(sampleCount);                        // shows how many samples are currently in the average (1 to 10)
   Serial.print("): ");
   Serial.print(avgTemp, 1);
   Serial.println(" C");
 
-  updateDisplay();
+  updateDisplay();                                   // refreshes OLED so the new average is displayed.
 }
 
-// ====== RFID AND LED FUNCTIONS ======
+// ====================== RFID AND LED FUNCTIONS ===========================
+
 String getUID() {    // returns the UID of the scanned card as a string
   String uid = "";
 
@@ -240,6 +265,9 @@ void printStatusByte() {
   Serial.println(statusByte, BIN);
 }
 
+
+
+// ======================= event handlers (callbacks) ======================
 // ============ CHECK-OUT ============
 void onFreeRoom() {
   Serial.println("ROOM IS FREE, YOU MAY ENTER");
@@ -254,6 +282,7 @@ void onOccupiedRoom(){
   updateDisplay();
 }
 
+// ============ UNKNOWN CARD ============
 void onUnknownCard() {
   Serial.println("ACCESS DENIED, UNKNOWN CARD");
   digitalWrite(RED_LED, HIGH);
@@ -279,23 +308,20 @@ void onCardScanned(String uid) {    // called when a card is scanned
 
   //--Master card code--
 
-  if (masterMode && millis() - masterCardTime >= 5000)
-  {
+  if (masterMode && millis() - masterModeStart >= 5000){
     masterMode = false;
     Serial.println("5 seconds passed. Master mode OFF.");
   }
 
-  if (uid == masterUID)
-  {
+  if (uid == masterUID){
     masterMode = true;
-    masterCardTime = millis();
+    masterModeStart = millis();
     Serial.println("Master mode ON: Scan a new card within 5 seconds!");
     return;
   }
 
-  if (masterMode) //adding a card
-  {
-    if (addCard(uid)) {
+  if (masterMode) {   //adding a card
+      if (addCard(uid)) {
       Serial.println("Card added!");
     } else {
       Serial.println("Card already exists or array is full.");
@@ -304,8 +330,7 @@ void onCardScanned(String uid) {    // called when a card is scanned
     return;
   }
 
-  if (isAuthorized(uid) == true)
-  {
+  if (isAuthorized(uid) == true) {    // check if the card is authorized
     if ((statusByte & BIT_OCCUPIED) == 0) {
       statusByte |= BIT_OCCUPIED;
       onOccupiedRoom();
@@ -319,6 +344,7 @@ void onCardScanned(String uid) {    // called when a card is scanned
   }
 }
 
+// =============================== SETUP =================================
 void setup() {
     Serial.begin(115200);
     Serial.println("Program started");
@@ -369,6 +395,7 @@ void setup() {
     lastTempTime = millis();
 }
 
+// =============== main loop (event-driven, no delay****) =================
 void loop() {
   // ========== RFID code ===========
     if (rfid.PICC_IsNewCardPresent() == true  && rfid.PICC_ReadCardSerial() == true) {
@@ -390,26 +417,20 @@ void loop() {
     }
 
   // ========== data logging code ===========
-    if(onOccupiedRoom || onFreeRoom)
-    {
+    if(onOccupiedRoom || onFreeRoom){
       dataFile = SD.open("data.csv", FILE_WRITE);
 
-      if(dataFile)
-      {
-        if(onOccupiedRoom)
-        {
+      if(dataFile){
+        if(onOccupiedRoom){
           dataFile.print("Check in at, ");
           dataFile.println(timeSeconds);
         }
-        if(onFreeRoom)
-        {
+        if(onFreeRoom){
           dataFile.print("Checked out at, ");
           dataFile.println(timeSeconds);
         }
         dataFile.close();
-      }
-      else
-      {
+      }else{
         Serial.println("Error! Could not find data.csv");
       }
     }
