@@ -92,7 +92,7 @@ void handleRoot()
   data["Room Status"] = (statusByte & BIT_OCCUPIED) ? "Occupied" : "Free";
   data["Average Temperature"] = avgTemp;
   //data["Fan Level"] = 
-  //data["Status Byte"] = 
+  data["Status Byte"] = statusByte;
 
   String output;
   serializeJson(data, output);
