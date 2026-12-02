@@ -25,8 +25,8 @@
 ////// OLED display
 #define SCREEN_WIDTH 128            
 #define SCREEN_HEIGHT 64
-#define OLED_DC 2                    // Chip Select for OLED
-#define OLED_CS 15                   // Data / command pin
+#define OLED_DC 2                    // Data / command pin
+#define OLED_CS 15                   // Chip Select for OLED
 #define OLED_RST 4                   // Reset pin
 
 ////// LEDs
@@ -79,8 +79,8 @@ bool indicatorON = false;
 unsigned long timeSeconds = millis() / 1000; // time in seconds since program start
 File dataFile;
 
-const char* ssid = "Password";
-const char* password = "IoT_PBL";
+const char* ssid = "SmartStudyRoom";
+const char* password = "IoT_PBL1";
 
 // web server
 WebServer server(80);
