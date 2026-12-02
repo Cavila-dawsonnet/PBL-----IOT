@@ -2,7 +2,7 @@
 // PBL --- IoT: Smart Study Room Station - Access, Comfort and Data
 // ==================================================================================
 
-// ========================= libraries =========================
+// ========================= LIBRARIES =========================
 #include <Arduino.h>
 #include <Wire.h>                  // I2C communication
 #include <SPI.h>                   // shared SPI bus ( RFID, OLED, SD card)
@@ -15,7 +15,7 @@
 #include <WiFi.h>                  // ESP32 Wi-Fi Access Point 
 #include <WebServer.h>             // ESP32 Web Server 
 
-// ================== hardware pin definitions ==================
+// ================== HARDWARE PIN DEFINITIONS ==================
 
 /////// rfid
 #define RFID_SS 5                   // chip select (SDA) for RFID
@@ -35,7 +35,7 @@
 ////// SD Card 
 const int chipSelect = 10;
 
-// ====================== global variables + objects ======================
+// ====================== GLOBAL VARIABLES + OBJECTS ======================
 
 ///// system status byte (8-bit bitmask)
 // Bit 0 (0x01) = Occupied   |   Bit 1 (0x02) = Too Hot   |   Bit 2 (0x04) = Help Requested
@@ -80,10 +80,10 @@ File dataFile;
 const char* ssid = "Password";
 const char* password = "IoT_PBL";
 
-// web server
+///// web server
 WebServer server(80);
 
-// ============================ Web Page HTML =============================
+// ============================ WEB PAGE HTML =============================
 const char webpage[] PROGMEM = R"rawliteral(
 
 <!DOCTYPE html>
@@ -143,7 +143,7 @@ const char webpage[] PROGMEM = R"rawliteral(
 )rawliteral";
 
 
-// ============================ master card functions ============================
+// ============================ MASTER CARD FUNCTIONS ============================
 bool addCard(String newUID){
   
   if (numAuthorized>= maxCards) {   //checks if add can be added
@@ -162,7 +162,7 @@ bool addCard(String newUID){
   return true;
 }
 
-// ===================== sensor and display functions =====================
+// ===================== SENSOR AND DISPLAY FUNCTIONS =====================
 
 float getAverage() {
   if(sampleCount == 0) {
@@ -267,7 +267,8 @@ void printStatusByte() {
 
 
 
-// ======================= event handlers (callbacks) ======================
+// ======================= EVENT HANDLERS (CALLBACKS) ======================
+
 // ============ CHECK-OUT ============
 void onFreeRoom() {
   Serial.println("ROOM IS FREE, YOU MAY ENTER");
@@ -345,6 +346,7 @@ void onCardScanned(String uid) {    // called when a card is scanned
 }
 
 // =============================== SETUP =================================
+
 void setup() {
     Serial.begin(115200);
     Serial.println("Program started");
@@ -395,7 +397,9 @@ void setup() {
     lastTempTime = millis();
 }
 
-// =============== main loop (event-driven, no delay****) =================
+
+// =============== MAIN LOOP (event-driven, no delay****) =================
+
 void loop() {
   // ========== RFID code ===========
     if (rfid.PICC_IsNewCardPresent() == true  && rfid.PICC_ReadCardSerial() == true) {
