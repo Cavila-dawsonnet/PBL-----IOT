@@ -27,15 +27,12 @@
 #define SCREEN_HEIGHT 64
 #define OLED_DC 2                    // Data / command pin
 #define OLED_CS 15                   // Chip Select for OLED
-#define OLED_RST 4                   // Reset pin 
-////// buttons 
-#define BUTTON_B 32
-////// POTs
-#define POT_PIN 34 // pot
+#define OLED_RST 4                   // Reset pin
+
 ////// LEDs
 #define GREEN_LED 25                 // ON = Room Occupied OFF = Room Free
 #define RED_LED 26                   // Flashes for 1 second when Unknown Card
-#define BLUE_LED 27 
+
 ////// SD Card 
 const int chipSelect = 16;                 // SD card chip select pin
 
@@ -69,7 +66,7 @@ unsigned long lastScanTime = 0;                        // prevents accidental do
 String lastUID = "";                                   // stores the last scanned UID to prevent double-taps
 
 ///// master card 
-String masterUID = "";                                 // global so it persists between scans
+String masterUID = "4B 07 A7 05";                       // global so it persists between scans
 bool masterMode = false;
 unsigned long masterModeStart = 0;                      // timestamp for master mode timeout
 
@@ -189,39 +186,39 @@ void readTemp() {
 // ====================== RFID AND LED FUNCTIONS ===========================
 
 String getUID() {    // returns the UID of the scanned card as a string
-  String uid = "";
+  String uid = "";                                // starts with an empty text string every time a card is read
 
-  for (int i = 0; i < rfid.uid.size; i++) {
-    if (rfid.uid.uidByte[i] < 0x10) {
-      uid = uid + "0";
+  for (int i = 0; i < rfid.uid.size; i++) {       // loops through each byte of the UID (usually 4 bytes)
+    if (rfid.uid.uidByte[i] < 0x10) {             // if hex is only 1 digit (0 to F)
+      uid = uid + "0";                            // adds a "0" in front so every byte is always 2 characters ( like "05")
     }
-    uid = uid + String(rfid.uid.uidByte[i], HEX);
-    if (i < rfid.uid.size - 1) {
-      uid = uid + " ";
+    uid = uid + String(rfid.uid.uidByte[i], HEX); // turns byte into hex text and adds it to uid
+    if (i < rfid.uid.size - 1) {                  // if this isn't the very last byte
+      uid = uid + " ";                            // adds a space between bytes so it matches "02 43 4F 05"
     }
   }
-  uid.toUpperCase();
-  return uid;
+  uid.toUpperCase();                              // makes all hex letters capital so it matches authirized list
+  return uid;                                     // sends the finished UID string back 
 }
 
 bool isAuthorized(String uid) {
-  for (int i = 0; i < numAuthorized; i++){
-    if (uid == authorizedUIDs[i]) {
-      return true;
+  for (int i = 0; i < numAuthorized; i++){         // checks every saved card in authorizedUIDs one by one
+    if (uid == authorizedUIDs[i]) {                // if the scanned card matches slot i
+      return true;                                 // stop checking immediately and say "yes, authorized"
     }
   }
-  return false;
+  return false;                                    // only reaches here if the whole loop finished with no match 
 }
 
 void startIndicatorTimer(unsigned long duration) {
-  indicatorStart = millis();
-  indicatorTime = duration;
-  indicatorON = true;
+  indicatorStart = millis();                       // saves the exact time (in ms) when the red LED turned on
+  indicatorTime = duration;                        // saves how long we want it to stay on (1000 ms = 1 second)
+  indicatorON = true;                              // turns on the flag so loop() knows to watch the timer 
 }
 
 void printStatusByte() {
-  Serial.print("Status byte: ");
-  Serial.println(statusByte, BIN);
+  Serial.print("Status byte: ");                   
+  Serial.println(statusByte, BIN);                 // prints statusByte in binary (0s and 1s)
 }
 
 
@@ -230,12 +227,12 @@ void printStatusByte() {
 
 // ============ CHECK-OUT ============
 void onFreeRoom() {
-  Serial.println("ROOM IS FREE, YOU MAY ENTER");
-  digitalWrite(GREEN_LED, LOW);
-  updateDisplay();
+  Serial.println("ROOM IS FREE, YOU MAY ENTER");          // prints status to Serial Monitor
+  digitalWrite(GREEN_LED, LOW);                           // green led low when room is free
+  updateDisplay();                                        // updates OLED to show "Free"
 
-  dataFile = SD.open("/data.csv", FILE_APPEND);
-  if (dataFile) {
+  dataFile = SD.open("/data.csv", FILE_APPEND);           // opens data.csv on the SD card to add a new line at the bottom 
+  if (dataFile) {                                       
     dataFile.print("Checked out at, ");
     dataFile.println(millis() / 1000);
     dataFile.close();
@@ -246,9 +243,9 @@ void onFreeRoom() {
 
 // ============ CHECK-IN ============
 void onOccupiedRoom(){
-  Serial.println("ROOM IS OCCUPIED, DO NOT ENTER");
-  digitalWrite(GREEN_LED, HIGH);
-  updateDisplay();
+  Serial.println("ROOM IS OCCUPIED, DO NOT ENTER");       // prints status to Serial Monitor
+  digitalWrite(GREEN_LED, HIGH);                          // turns green led on when room is occupied
+  updateDisplay();                                        // updates OLED to show "Occupied"
 
   dataFile = SD.open("/data.csv", FILE_APPEND);
   if (dataFile) {
@@ -263,31 +260,57 @@ void onOccupiedRoom(){
 // ============ UNKNOWN CARD ============
 void onUnknownCard() {
   Serial.println("ACCESS DENIED, UNKNOWN CARD");
-  digitalWrite(RED_LED, HIGH);
-  startIndicatorTimer(1000);
+  digitalWrite(RED_LED, HIGH);                            // turns on red LED to alert unknown card scan
+  startIndicatorTimer(1000);                              // starts 1-second timer to turn off red LED (no delay)
   updateDisplay();
 }
 
 void OnTimeExpired() {
-  digitalWrite(RED_LED, LOW);
-  indicatorON = false;
+  digitalWrite(RED_LED, LOW);                             // turns off red led (green stays on)
+  indicatorON = false;                                    // resets the flag so loop() stops checking the timer
   Serial.println("READY");
   updateDisplay();
 }
 
-void onCardScanned(String uid) {    // called when a card is scanned
-  if (uid == lastUID && millis() - lastScanTime < 2000) {
-    Serial.println("Repeat ignored");
+void onCardScanned(String uid) {
+  if (uid == lastUID && millis() - lastScanTime < 2000) { // if the same card is tapped again within 2 seconds
+    Serial.println("Repeat ignored");                     // ignore it so it doesn't accidentally toggle twice
+    return;                                               // exists the function early
+  }
+
+  lastUID = uid;                                          // remembers this card's UID for the next tap
+  lastScanTime = millis();                                // remembers the time of this tap for the 2-second debounce
+
+  Serial.print("Card uid: ");                             
+  Serial.println(uid);
+
+  // 1. Check Master Mode timeout
+  if (masterMode && millis() - masterModeStart >= 5000) {
+    masterMode = false;
+    Serial.println("5 seconds passed. Master mode OFF.");
+  }
+
+  // 2. Check if Master Card was scanned
+  if (uid == masterUID) {
+    masterMode = true;
+    masterModeStart = millis();
+    Serial.println("Master mode ON: Scan a new card within 5 seconds!");
     return;
   }
 
-  lastUID = uid;
-  lastScanTime = millis();
+  // 3. If in Master Mode, add the scanned card and exit
+  if (masterMode) {
+    if (addCard(uid)) {
+      Serial.println("Card added!");
+    } else {
+      Serial.println("Card already exists or array is full.");
+    }
+    masterMode = false;
+    return;
+  }
 
-  Serial.print("Card uid: ");
-  Serial.println(uid);
-
-    if (isAuthorized(uid) == true) {    // check if the card is authorized
+  // 4. Normal access control
+  if (isAuthorized(uid)) {
     if ((statusByte & BIT_OCCUPIED) == 0) {
       statusByte |= BIT_OCCUPIED;
       onOccupiedRoom();
@@ -299,122 +322,49 @@ void onCardScanned(String uid) {    // called when a card is scanned
   } else {
     onUnknownCard();
   }
-
-  //--Master card code--
-
-  if (masterMode && millis() - masterModeStart >= 5000){
-    masterMode = false;
-    Serial.println("5 seconds passed. Master mode OFF.");
-  }
-
-  if (uid == masterUID){
-    masterMode = true;
-    masterModeStart = millis();
-    Serial.println("Master mode ON: Scan a new card within 5 seconds!");
-    return;
-  }
-
-  if (masterMode) {   //adding a card
-      if (addCard(uid)) {
-      Serial.println("Card added!");
-    } else {
-      Serial.println("Card already exists or array is full.");
-    }
-    masterMode = false;
-    return;
-  }
 }
-
-// Temp 
-// Fan control 
-void FC() 
-{
-  int potValue = analogRead(POT_PIN); 
-  int duty = map(potValue, 0, 4095, 0, 255); 
-  ledcWrite(BLUE_LED, duty); // duty cycle 
-  
-  Serial.print("duty = "); Serial.print(duty); 
-  Serial.print(" duty cycle ="); Serial.print(duty * 100 /255); Serial.println("%"  ); 
-}
-
-//events and help
-void onButtonBPressed() 
-{
-  pressCountB++;
-  Serial.print("Button B press (interrupt). Count =")
-  Serial.println(pressCountB); 
-}
-// interrupt services routines (ISRs)
-void IRAM_ATTR buttonB_ISR()
-{
-  // ignored presses less than 200 ms apart 
-  if (millis() - lastInterruptB > 200)
-  {
-    lastInterruptB = millis(); // remembers the last press
-    buttonBflag = true; //rise the flag 
-  } 
-}
-
-// Byte status bits 
-void printBinary8(byte value)
-{
-    for(int i = 7; i >= 0; i--)
-    {
-        Serial.print((value >> i) & 1);
-    }
-}
-
-bool flag = true  
-
-room = "occupied"
-onOccupiedRoom 1 |= 0x01; 
-
-room = "hot"
- 1 |= 0x02;
-
-room = "help"
-status 1 |= 0x04; 
-
-
-
-
 // =============================== SETUP =================================
 
 void setup() {
-    Serial.begin(115200);
+    Serial.begin(115200);                   // starts Serial M. at 115200 baud
     Serial.println("Program started");
 
-    Wire.begin();
+    Wire.begin();                           // starts I2C com. on default pins (SDA=21, SCL=22)
     Serial.println("I2C started");
-    SPI.begin();
+    // sets all 3 SPI chip select pins as outputs and pulls them HIGH so none of them talk over each other during startup
+    pinMode(RFID_SS, OUTPUT);
+    pinMode(OLED_CS, OUTPUT);
+    pinMode(chipSelect, OUTPUT);
+
+    digitalWrite(RFID_SS, HIGH);
+    digitalWrite(OLED_CS, HIGH);
+    digitalWrite(chipSelect, HIGH);
+
+    SPI.begin();                            // starts the shared SPI bus (SCK = 18, MISO = 19, MOSI = 23) for RFID, OLED AND SD card
 
   // ========== check if sensor is connected ==========
-    if (bme.begin(0x76))  {
-      Serial.println("BME280 Found at 0x76");
-    } else if (bme.begin(0x77)) {
-      Serial.println("BME280 Found at 0x77");
-    } else {
-      Serial.println("BME280 Not Found");
-    }
+  if (!bme.begin(0x76)) {                   // checks if BME280 is connected at I2C address 0x76
+    Serial.println("BME280 Not Found");
+  }
 
   //========== OLED Display setup ==========
-    display.begin(SSD1306_SWITCHCAPVCC);
-    display.clearDisplay(); // CLEAR DISPLAY
-    display.setTextSize(1); // SET TEXT SIZE
-    display.setTextColor(SSD1306_WHITE);  // SET TEXT COLOR
-    display.display();  // UPDATE DISPLAY
+    display.begin(SSD1306_SWITCHCAPVCC);    // powers the OLED screen and gets it ready 
+    display.clearDisplay();                 // clear display 
+    display.setTextSize(1);                 // set text size
+    display.setTextColor(SSD1306_WHITE);    // set text color
+    display.display();                      // update display
     
   //=========== RFID code ===========
-    rfid.PCD_Init();
-    delay(10);
-    rfid.PCD_DumpVersionToSerial();     // prints the firmware version
-    Serial.println("Tap your student library card");
+    rfid.PCD_Init();                        // turns on and initializes RFID
+    delay(10);                              // tiny pause so RFID finishes waking up
+    rfid.PCD_DumpVersionToSerial();         // prints the firmware version
+    Serial.println("Tap your student library card");      
 
   //=========== LED code ===========
-    pinMode(GREEN_LED, OUTPUT);
-    pinMode(RED_LED, OUTPUT);
-    digitalWrite(GREEN_LED, LOW);
-    digitalWrite(RED_LED, LOW);
+    pinMode(GREEN_LED, OUTPUT);             // sets green led pin as output
+    pinMode(RED_LED, OUTPUT);               // sets red LED pin as an output
+    digitalWrite(GREEN_LED, LOW);           // makes sure green led starts OFF (room free)
+    digitalWrite(RED_LED, LOW);             // makes sure LED starts OFF (no alert)
 
   // ========== data logging code ===========
     Serial.println("Looking for SD card...");
@@ -426,44 +376,44 @@ void setup() {
     }
 
   // first temp reading
-  readTemp();
-  lastTempTime = millis();
+    readTemp();
+    lastTempTime = millis();
 
+  // ========== Wi-Fi code ===========
+    WiFi.softAP(ssid, password);
+    Serial.print("AP IP address: ");
+    Serial.println(WiFi.softAPIP());
 
-  WiFi.softAP(ssid, password);
-  Serial.print("AP IP address: ");
-  Serial.println(WiFi.softAPIP());
+    server.on("/", handleRoot);
+    server.on("/data", handleRoot);
 
-  server.on("/", handleRoot);
-  server.on("/data", handleRoot);
-
-  server.begin();
-  Serial.println("Web server started");
+    server.begin();
+    Serial.println("Web server started");
 }
 
 
 // =============== MAIN LOOP (event-driven, no delay****) =================
 
 void loop() {
-  //webserver
+  // ========== webserver ===========
   server.handleClient();
 
   // ========== RFID code ===========
-    if (rfid.PICC_IsNewCardPresent() == true  && rfid.PICC_ReadCardSerial() == true) {
-      String uid = getUID();
-      onCardScanned(uid);
-      rfid.PICC_HaltA();
-      rfid.PCD_StopCrypto1();
+    if (rfid.PICC_IsNewCardPresent() == true  && rfid.PICC_ReadCardSerial() == true) {      // checks if card is near the reader AND we can read its ID
+      String uid = getUID();    // converts the raw card bytes into a readable string like "02 43 4F 05"
+      onCardScanned(uid);       // runs our main access check (master card, allow list, LEDs, OLED, SD log)
+      rfid.PICC_HaltA();        // tells card to stop talking so it doesn't spam reads while held there
+      rfid.PCD_StopCrypto1();   // ends the encryption session clearly so the reader is ready for the next card
     }
 
   // ========== red LED timer ===========
-    if (indicatorON && millis() - indicatorStart >= indicatorTime) {
-      OnTimeExpired();
+    if (indicatorON && millis() - indicatorStart >= indicatorTime) {    // if the red led alert is on AND 1 second has passed 
+      OnTimeExpired();    // turns off the red led and clears the alert from the OLED
     }
 
   // ========== temperature and OLED timer ===========
-    if (millis() - lastTempTime >= TEMP_INTERVAL) {
-      lastTempTime = millis();
+    if (millis() - lastTempTime >= TEMP_INTERVAL) {     // if 2 seconds have passed since the last temp reading
+      lastTempTime = millis();                          // take a new reading, update the 10 sample avg, and refresh OLED
       readTemp();
     }
 }
