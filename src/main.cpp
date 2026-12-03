@@ -49,6 +49,7 @@ const int chipSelect = 16;                 // SD card chip select pin
 // Bit 0 (0x01) = Occupied   |   Bit 1 (0x02) = Too Hot   |   Bit 2 (0x04) = Help Requested
 uint8_t statusByte = 0; 
 #define BIT_OCCUPIED (1 << 0)         //Bitmask for bit 0 (binary 00000001)
+#define BIT_HELP (1 << 3)             //Bitmask for bit 3 (binary 00000100)
 
 ///// BME280 + Array
 Adafruit_BME280 bme;                  
@@ -358,6 +359,14 @@ void IRAM_ATTR buttonB_ISR()
     lastInterruptB = millis(); // remembers the last press
     buttonBflag = true; //rise the flag 
   } 
+}
+
+void helping()
+{
+ if (BUTTON_B == HIGH){
+ statusByte = BIT_HELP; 
+ }
+
 }
 
 // Byte status bits 
