@@ -351,7 +351,7 @@ void onButtonBPressed()
   Serial.println(pressCountB); 
 }
 // interrupt services routines (ISRs)
-void IRAM_ATTR buttonB_ISR()
+void IRAM_ATTR buttonB_ISR()    // Lab 10 & 9
 {
   // ignored presses less than 200 ms apart 
   if (millis() - lastInterruptB > 200)
